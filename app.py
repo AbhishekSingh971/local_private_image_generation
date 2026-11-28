@@ -1747,7 +1747,7 @@ def _render_face_dataset_target(job: dict, target: dict, source_image, source_im
         if _face_dataset_job_cancelled(job["id"]):
             raise FaceDatasetJobCancelled("Cancellation requested.")
         pipeline_mode_for_target = "pose_img2img" if pose_control_image is not None else "img2img"
-        pipeline = def _load_cpu_or_gpu_pipeline(pipeline_mode_for_target, profile_id_for_generation, backend)
+        pipeline = _load_cpu_or_gpu_pipeline(pipeline_mode_for_target, profile_id_for_generation, backend)
         generator_device = "cuda" if backend == "local_gpu" else "cpu"
         effective_prompt, effective_negative = build_generation_prompts(prompt, negative_prompt, "photorealistic", has_reference_image=True)
         _set_generation_progress(
