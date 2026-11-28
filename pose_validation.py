@@ -209,8 +209,8 @@ def build_pose_control_image(
             if hasattr(_fallback_face_mesh, "FaceMesh"): mesh_api = _fallback_face_mesh
         except Exception:
            mesh_api = None
-      if mesh_api is None:
-          canvas = Image.new("RGB", (width, height), (0, 0, 0)); draw = ImageDraw.Draw(canvas)
+    if mesh_api is None:
+        canvas = Image.new("RGB", (width, height), (0, 0, 0)); draw = ImageDraw.Draw(canvas)
           cy, sy = cos(radians(float(target_yaw))), sin(radians(float(target_yaw))); cp, sp = cos(radians(float(target_pitch))), sin(radians(float(target_pitch)))
           def _proj(x, y, z):
               xr, zr = x * cy + z * sy, -x * sy + z * cy; yr, d = y * cp - zr * sp, y * sp + zr * cp
