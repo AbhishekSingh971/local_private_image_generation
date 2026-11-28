@@ -108,7 +108,7 @@ def _embedding(image, session):
     return vector / norm
 
 
-def evaluate_identity_similarity(reference_images, generated_image, *, model_path=Non, body_reference_images=None, profile=None, face_profile_selected=False, body_profile_selected=False, face_mask=None, body_mask=None, non_human=False, material_only=False, tone_max_delta_e=18.0e) -> dict:
+def evaluate_identity_similarity(reference_images, generated_image, *, model_path=None, body_reference_images=None, profile=None, face_profile_selected=False, body_profile_selected=False, face_mask=None, body_mask=None, non_human=False, material_only=False, tone_max_delta_e=18.0) -> dict:
     """Compare a generated face to a centroid of at least two consented references."""
     configured = _model_path(model_path)
     if configured is None:
