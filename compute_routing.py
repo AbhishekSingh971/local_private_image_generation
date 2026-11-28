@@ -26,7 +26,7 @@ def select_compute_backend(
             return "local_gpu"
        if cloud_gpu_available:
             return "cloud_gpu"
-             return "cpu"
+         return "cpu"
 
     if choice == "runpod":
         choice = "cloud_gpu"
