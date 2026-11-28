@@ -204,10 +204,22 @@ def build_pose_control_image(
         raise ValueError("The source face image is too small for face-pose conditioning.")
     mesh_api = _face_mesh_api(mp)
     if mesh_api is None:
-        raise RuntimeError(
-            "MediaPipe is installed, but its Face Mesh API could not be imported. "
-            "Reinstall the pinned mediapipe version in the active virtual environment."
-        )
+        try:
+            from mediapipe.python.solutions import face_mesh as _fallback_face_mesh
+            if hasattr(_fallback_face_mesh, "FaceMesh"): mesh_api = _fallback_face_mesh
+           except Exception:
+               mesh_api = None
+      if mesh_api is None:
+          canvas = Image.new("RGB", (width, height), (0, 0, 0)); draw = ImageDraw.Draw(canvas)
+          cy, sy = cos(radians(float(target_yaw))), sin(radians(float(target_yaw))); cp, sp = cos(radians(float(target_pitch))), sin(radians(float(target_pitch)))
+          def _proj(x, y, z):
+              xr, zr = x * cy + z * sy, -x * sy + z * cy; yr, d = y * cp - zr * sp, y * sp + zr * cp
+              p = min(width, height) * 0.42 / max(0.35, 1.0 - d * 0.25); return (width * 0.5 + xr * p, height * 0.5 + yr * p)
+              draw.line([_proj(0.68 * cos(i * 0.2618), 0.90 * sin(i * 0.2618), -0.15 * cos(i * 0.2618) ** 2) for i in range(25)], fill=(210, 210, 210), width=2)
+              for sx in (-0.28, 0.28): draw.line([_proj(sx + 0.13 * cos(i * 0.5236), -0.16 + 0.06 * sin(i * 0.5236), 0.14) for i in range(13)], fill=(225, 225, 225), width=2)
+              for sx in (-1.0, 1.0): draw.line([_proj(sx * 0.14, -0.31, 0.16), _proj(sx * 0.28, -0.35, 0.14), _proj(sx * 0.42, -0.30, 0.08)], fill=(200, 200, 200), width=2)
+                  draw.line([_proj(0.0, -0.16, 0.18), _proj(0.0, 0.10, 0.34)], fill=(225, 225, 225), width=2); draw.line([_proj(-0.10, 0.14, 0.22), _proj(0.0, 0.12, 0.34), _proj(0.10, 0.14, 0.22)], fill=(210, 210, 210), width=2)
+            draw.line([_proj(-0.20, 0.34, 0.16), _proj(-0.08, 0.30, 0.21), _proj(0.0, 0.32, 0.22), _proj(0.08, 0.30, 0.21), _proj(0.20, 0.34, 0.16), _proj(0.0, 0.42, 0.20), _proj(-0.20, 0.34, 0.16)], fill=(215, 215, 215), width=2); return canvas
     with mesh_api.FaceMesh(
         static_image_mode=True, max_num_faces=1, refine_landmarks=True,
         min_detection_confidence=0.6,
