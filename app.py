@@ -1747,7 +1747,7 @@ def _render_face_dataset_target(job: dict, target: dict, source_image, source_im
         if _face_dataset_job_cancelled(job["id"]):
             raise FaceDatasetJobCancelled("Cancellation requested.")
         pipeline_mode_for_target = "pose_img2img" if pose_control_image is not None else "img2img"
-        pipeline = _load_cpu_or_gpu_pipeline(pipeline_mode_for_target, profile_id_for_generation, backend)
+        pipeline = def _load_cpu_or_gpu_pipeline(pipeline_mode_for_target, profile_id_for_generation, backend)
         generator_device = "cuda" if backend == "local_gpu" else "cpu"
         effective_prompt, effective_negative = build_generation_prompts(prompt, negative_prompt, "photorealistic", has_reference_image=True)
         _set_generation_progress(
@@ -3260,6 +3260,16 @@ def _load_cpu_or_gpu_pipeline(
                 if use_cuda and dtype == torch.float16 and getattr(loaded, "vae", None) is not None:
                     if hasattr(loaded, "upcast_vae"):
                          loaded.upcast_vae()
+                    else:
+                        loaded.vae.to(dtype=torch.float32)
+                        _orig_decode = loaded.vae.decode
+                        _orig_encode = loaded.vae.encode
+                        def _decode_fp32(z, *args, **kwargs):
+                            return _orig_decode(z.to(dtype=torch.float32) if hasattr(z, "to") else z, *args, **kwargs)
+                            def _encode_fp32(x, *args, **kwargs):
+                                return _orig_encode(x.to(dtype=torch.float32) if hasattr(x, "to") else x, *args, **kwargs)
+                                loaded.vae.decode = _decode_fp32
+                                loaded.vae.encode = _encode_fp32
                 if not use_cuda:
                     loaded.enable_attention_slicing("max")
                 try:
