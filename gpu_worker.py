@@ -1070,7 +1070,7 @@ def remote_generate():
             result = pipeline(**kwargs, callback_on_step_end=on_step_end).images[0]
             if result.getbbox() is None:
              unet_dtype = getattr(getattr(pipeline, "unet", None), "dtype", None)
-                vae_dtype = getattr(getattr(pipeline, "vae", None), "dtype", None)
+            vae_dtype = getattr(getattr(pipeline, "vae", None), "dtype", None)
                 prompt_embeds_tensor = kwargs.get("prompt_embeds")
                 prompt_embeds_nonfinite = bool(torch.isnan(prompt_embeds_tensor).any().item() or torch.isinf(prompt_embeds_tensor).any().item()) if isinstance(prompt_embeds_tensor, torch.Tensor) else None
                 worker.logger.warning("Generated image is black (getbbox() is None): unet.dtype=%s vae.dtype=%s prompt_embeds_nan_or_inf=%s", unet_dtype, vae_dtype, prompt_embeds_nonfinite)
