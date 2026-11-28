@@ -7,7 +7,6 @@ byte identical to the source image.
 """
 from __future__ import annotations
 
-import torch
 import gc
 import os
 import threading
