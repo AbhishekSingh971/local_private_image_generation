@@ -128,7 +128,7 @@ def remote_generation_progress(task_id):
 
 @worker.errorhandler(413)
 def request_too_large(_error):
-    return jsonify(error="Request too large. Keep each request under 64 MB."), 413
+    return jsonify(error="Request too large. Keep each request under 512 MB."), 413
 
 
 def _valid_profile(profile_id):
@@ -346,8 +346,8 @@ def remote_train_profile():
         vram_gb = torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)
         validate_training_vram(training_mode, vram_gb)
         photo_uploads = request.files.getlist("photos")
-        images = local_engine._parse_uploads(photo_uploads)
-        if len(images) < 5:
+        parsed_photos = [(upload, img) for upload in photo_uploads for img in local_engine._parse_uploads([upload])]
+        if len(parsed_photos) < 5:
             raise ValueError("At least 5 valid approved face photos are required.")
         caption_by_name = {}
         for caption_file in request.files.getlist("captions"):
@@ -369,7 +369,7 @@ def remote_train_profile():
         create_profile(name, profile_id=profile_id, token=token, description=description)
         approved_filenames = []
         worker_dataset = dataset_dir(profile_id)
-        for upload, image in zip(photo_uploads, images):
+        for upload, image in parsed_photos:
             filename = f"approved_{uuid.uuid4().hex}.jpg"
             saved_path = worker_dataset / filename
             image.convert("RGB").save(saved_path, format="JPEG", quality=95, optimize=True)
@@ -584,7 +584,7 @@ def remote_generate_async():
     with REMOTE_GENERATION_JOBS_LOCK:
         existing = REMOTE_GENERATION_JOBS.get(task_id)
         if existing:
-            if existing.get("job_type") not in {None, "regional_inpaint"}:
+            if existing.get("job_type") not in {None, "image"}:
                 return jsonify(error="Task ID is already assigned to a different GPU job."), 409
             return jsonify(job_id=task_id, status=existing.get("status", "queued")), 202
         active_jobs = sum(
@@ -751,7 +751,7 @@ def remote_regional_inpaint():
         result.save(output, format="PNG", optimize=True)
         output.seek(0)
         response = send_file(output, mimetype="image/png", download_name="regional-repair.png")
-        response.headers["X-Inpaint-Metadata"] = json.dumps(_metadata, separators=(",", ":"), ensure_ascii=True)[:1800]
+        response.headers["X-Inpaint-Metadata"] = json.dumps(_metadata, separators=(",", ":"), ensure_ascii=True)
         _set_generation_progress(
             task_id, asset_type="image", status="completed", progress=100,
             current_step=steps, total_steps=steps, stage="completed",
@@ -840,7 +840,7 @@ def remote_regional_inpaint_async():
     with REMOTE_GENERATION_JOBS_LOCK:
         existing = REMOTE_GENERATION_JOBS.get(task_id)
         if existing:
-            if existing.get("job_type") not in {None, "image"}:
+            if existing.get("job_type") not in {None, "regional_inpaint"}:
                 return jsonify(error="Task ID is already assigned to a different GPU job."), 409
             return jsonify(job_id=task_id, status=existing.get("status", "queued")), 202
         if len(REMOTE_GENERATION_JOBS) >= 40:
