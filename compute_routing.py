@@ -21,12 +21,12 @@ def select_compute_backend(
     choice = (requested or "auto").strip().lower()
     if choice == "auto":
        if not gpu_enabled:
-           return "cpu"
+            return "cpu"
        if local_gpu_available:
             return "local_gpu"
        if cloud_gpu_available:
             return "cloud_gpu"
-         return "cpu"  # fallback
+       return "cpu"  # fallback
 
     if choice == "runpod":
         choice = "cloud_gpu"
