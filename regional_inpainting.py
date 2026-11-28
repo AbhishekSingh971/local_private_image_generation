@@ -289,18 +289,18 @@ def _run_sd15_regional_inpainting_unlocked(
         
             _unload_lora_safely(pipeline)
 
-                    if identity_lora_path:
-                        adapter_dir = Path(identity_lora_path)
-                        if not adapter_dir.is_dir() or not any(adapter_dir.iterdir()):
-                            raise RuntimeError("The selected face LoRA folder is missing or empty; refusing an identity-blind repair.")
-                        try:
-                            pipeline.load_lora_weights(str(adapter_dir), adapter_name="face_identity")
-                            pipeline.set_adapters(["face_identity"], adapter_weights=[1.0])
-                        except Exception as exc:
-                            raise RuntimeError(
-                                "The selected face LoRA could not be loaded by the inpainting checkpoint. "
-                                "The repair was stopped rather than silently dropping identity conditioning: " + str(exc)[:240]
-                            ) from exc
+                if identity_lora_path:
+                    adapter_dir = Path(identity_lora_path)
+                    if not adapter_dir.is_dir() or not any(adapter_dir.iterdir()):
+                        raise RuntimeError("The selected face LoRA folder is missing or empty; refusing an identity-blind repair.")
+                    try:
+                        pipeline.load_lora_weights(str(adapter_dir), adapter_name="face_identity")
+                        pipeline.set_adapters(["face_identity"], adapter_weights=[1.0])
+                    except Exception as exc:
+                        raise RuntimeError(
+                            "The selected face LoRA could not be loaded by the inpainting checkpoint. "
+                            "The repair was stopped rather than silently dropping identity conditioning: " + str(exc)[:240]
+                        ) from exc
             
                     safe_prompt, safe_negative = build_regional_inpaint_prompts(prompt, negative_prompt)
                     from generation_contracts import validate_diffusion_prompt_capacity
