@@ -1071,23 +1071,23 @@ def remote_generate():
             if result.getbbox() is None:
              unet_dtype = getattr(getattr(pipeline, "unet", None), "dtype", None)
             vae_dtype = getattr(getattr(pipeline, "vae", None), "dtype", None)
-                prompt_embeds_tensor = kwargs.get("prompt_embeds")
-                prompt_embeds_nonfinite = bool(torch.isnan(prompt_embeds_tensor).any().item() or torch.isinf(prompt_embeds_tensor).any().item()) if isinstance(prompt_embeds_tensor, torch.Tensor) else None
-                worker.logger.warning("Generated image is black (getbbox() is None): unet.dtype=%s vae.dtype=%s prompt_embeds_nan_or_inf=%s", unet_dtype, vae_dtype, prompt_embeds_nonfinite)
-                if hasattr(torch.backends, "cuda") and hasattr(torch.backends.cuda, "enable_flash_sdp"): torch.backends.cuda.enable_flash_sdp(False)
-                if hasattr(torch.backends, "cuda") and hasattr(torch.backends.cuda, "enable_mem_efficient_sdp"): torch.backends.cuda.enable_mem_efficient_sdp(False)
-                pipeline.to(torch.float32)
-                retry_kwargs = dict(kwargs)
-                if "prompt_embeds" in retry_kwargs:
-                    retry_kwargs.pop("prompt_embeds", None)
-                    retry_kwargs.pop("negative_prompt_embeds", None)
-                    retry_kwargs["prompt"] = effective_prompt
-                    retry_kwargs["negative_prompt"] = effective_negative_prompt or None
-                retry_kwargs["generator"] = torch.Generator(device="cuda").manual_seed(int(seed) + 1)
-                result = pipeline(**retry_kwargs, callback_on_step_end=on_step_end).images[0]
-                if result.getbbox() is None:
-                    raise RuntimeError(f"Generated image is completely black even after float32/SDPA retry (unet.dtype={getattr(getattr(pipeline, 'unet', None), 'dtype', None)}, vae.dtype={getattr(getattr(pipeline, 'vae', None), 'dtype', None)})")
-            upscale_warning = ""
+            prompt_embeds_tensor = kwargs.get("prompt_embeds")
+            prompt_embeds_nonfinite = bool(torch.isnan(prompt_embeds_tensor).any().item() or torch.isinf(prompt_embeds_tensor).any().item()) if isinstance(prompt_embeds_tensor, torch.Tensor) else None
+            worker.logger.warning("Generated image is black (getbbox() is None): unet.dtype=%s vae.dtype=%s prompt_embeds_nan_or_inf=%s", unet_dtype, vae_dtype, prompt_embeds_nonfinite)
+            if hasattr(torch.backends, "cuda") and hasattr(torch.backends.cuda, "enable_flash_sdp"): torch.backends.cuda.enable_flash_sdp(False)
+            if hasattr(torch.backends, "cuda") and hasattr(torch.backends.cuda, "enable_mem_efficient_sdp"): torch.backends.cuda.enable_mem_efficient_sdp(False)
+            pipeline.to(torch.float32)
+            retry_kwargs = dict(kwargs)
+            if "prompt_embeds" in retry_kwargs:
+                retry_kwargs.pop("prompt_embeds", None)
+                retry_kwargs.pop("negative_prompt_embeds", None)
+                retry_kwargs["prompt"] = effective_prompt
+                retry_kwargs["negative_prompt"] = effective_negative_prompt or None
+            retry_kwargs["generator"] = torch.Generator(device="cuda").manual_seed(int(seed) + 1)
+            result = pipeline(**retry_kwargs, callback_on_step_end=on_step_end).images[0]
+            if result.getbbox() is None:
+                raise RuntimeError(f"Generated image is completely black even after float32/SDPA retry (unet.dtype={getattr(getattr(pipeline, 'unet', None), 'dtype', None)}, vae.dtype={getattr(getattr(pipeline, 'vae', None), 'dtype', None)})")
+        upscale_warning = ""
         if ai_upscale:
             _set_generation_progress(
                 task_id, asset_type="image", status="running", progress=93,
