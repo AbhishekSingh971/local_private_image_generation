@@ -185,6 +185,11 @@ def encode_sd15_prompt_embeddings(
     positive_embeds, negative_embeds = embedder.pad_conditioning_tensors_to_same_length(
         [positive_embeds, negative_embeds]
     )
+    
+    target_dtype = getattr(getattr(pipeline, "unet", None), "dtype", positive_embeds.dtype)
+    if target_dtype is not None:
+        positive_embeds = positive_embeds.to(dtype=target_dtype)
+        negative_embeds = negative_embeds.to(dtype=target_dtype)
     chunk_count = max(1, (largest_count + 74) // 75)
     return {
         "prompt_embeds": positive_embeds,
