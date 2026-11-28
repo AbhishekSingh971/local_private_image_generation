@@ -7,6 +7,7 @@
   <section class="panel form-panel">
     <form id="generationForm">
       <label for="faceProfile">Face identity <span class="optional">optional</span></label>
+            <label for="bodyProfile">Body type <span class="optional">optional</span></label><select id="bodyProfile" name="body_profile_id"><option value="">No body LoRA · optional</option></select><p id="bodyModelHelp" class="field-help">Optional: choose a trained body LoRA for similar body proportions, or leave unselected.</p>
       <select id="faceProfile" name="face_profile_id"><option value="">Base model · no trained identity</option></select>
       <p id="faceModelHelp" class="field-help">Choose a trained face to apply its identity LoRA. Expression details in your prompt remain the priority.</p>
 
@@ -17,7 +18,8 @@
         <option value="sdxl">Stable Diffusion XL 1.0 · experimental</option>
       </select>
       <p id="modelFamilyHelp" class="field-help">Your trained SD 1.5 identity is applied when selected. Other trained adapters are used automatically when compatible and available.</p>
-
+      <label for="postureReferenceImage">Posture / pose reference <span class="optional">optional</span></label><input id="postureReferenceImage" name="posture_image" type="file" accept="image/png,image/jpeg,image/webp"><label for="poseControl">Pose control <span class="optional">optional</span></label><select id="poseControl" name="pose_control"><option value="">Follow prompt / posture image</option><option value="openpose">OpenPose skeleton</option><option value="dwpose">DWPose full body</option><option value="canny">Canny edge posture</option></select><label class="switchline" for="nonHumanMaterialOnly"><input type="checkbox" name="non_human_material_only" id="nonHumanMaterialOnly" value="true"> Non-human / material-only mode <span class="optional">optional</span></label><p class="field-help">Enable for objects, architecture, landscapes, or materials without human anatomy or face conditioning.</p>
+      
       <label for="referenceImage">Reference image <span class="optional">optional</span></label>
       <input id="referenceImage" name="image" type="file" accept="image/png,image/jpeg,image/webp">
       <div class="preview reference-preview"><img id="sourcePreview" alt="Reference image preview" hidden><div id="sourcePlaceholder" class="placeholder">Choose an image to preview it here.</div></div>
@@ -109,6 +111,7 @@
       <div class="eyebrow">SELECTIVE REPAIR · SD 1.5</div>
       <h3>Repair only a selected area</h3>
       <p class="field-help">Paint over the broken part in red. White pixels in the submitted mask are regenerated; black pixels are protected. The edited result is saved as a new image, never over the source.</p>
+            <div class="twocol"><div><label for="repairMaskMode">Masking method</label><select id="repairMaskMode" name="repair_mask_mode"><option value="manual_brush" selected>Manual brush</option><option value="sam2_auto">SAM 2 auto-mask</option></select><p class="field-help">Paint manually with the brush or use SAM 2 auto-mask to segment the target region.</p></div><div><label for="sam2Prompt">SAM 2 target object <span class="optional">auto-mask</span></label><div class="actions"><input id="sam2Prompt" name="sam2_prompt" type="text" maxlength="200" placeholder="e.g. clock hand, jacket, watch"><button type="button" id="sam2AutoMaskButton" class="secondary-button">Auto-mask with SAM 2</button></div><p id="sam2MaskStatus" class="field-help">Generate a SAM 2 auto-mask alongside the manual brush.</p></div></div>
       <div id="repairMaskStage" style="position:relative;width:100%;max-width:720px;margin:0 auto;line-height:0;touch-action:none;">
         <img id="repairMaskSource" alt="Image to repair" style="display:block;width:100%;height:auto;border-radius:12px;" draggable="false">
         <canvas id="repairMaskCanvas" aria-label="Paint the area to repair" style="position:absolute;left:0;top:0;width:100%;height:100%;touch-action:none;cursor:crosshair;"></canvas>
