@@ -549,6 +549,7 @@ def _run_async_remote_generation(job_id, form_data, file_data):
                 status_code = response.status_code
                 body = response.get_data()
                 content_type = response.mimetype
+                result_headers = dict(response.headers)
             if status_code == 429:
                 # Another worker workload acquired the shared GPU lock first.
                 # Keep this task queued instead of failing the face-angle batch.
@@ -566,7 +567,7 @@ def _run_async_remote_generation(job_id, form_data, file_data):
                 return
             with REMOTE_GENERATION_JOBS_LOCK:
                 job = REMOTE_GENERATION_JOBS.get(job_id, {})
-                job.update(status="completed", result=body, content_type=content_type, finished_at=time.time())
+                job.update(status="completed", result=body, content_type=content_type, result_headers=result_headers, finished_at=time.time())
             return
     except Exception as exc:
         with REMOTE_GENERATION_JOBS_LOCK:
@@ -647,7 +648,7 @@ def remote_generation_job_result(job_id):
         result_headers = dict(job.get("result_headers") or {})
     response = send_file(io.BytesIO(result), mimetype=content_type, download_name="generated.png")
     for header, value in result_headers.items():
-        if header == "X-Inpaint-Metadata":
+        if header in {"X-Inpaint-Metadata", "X-Identity-Conditioning", "X-Prompt-Token-Count", "X-Upscale-Warning", "X-Face-Restoration-Warning", "X-Face-Restoration-Status"}:
             response.headers[header] = value
     return response
 
@@ -1067,6 +1068,13 @@ def remote_generate():
                 if getattr(pipeline, "_private_face_ip_adapter_loaded", False):
                     kwargs["ip_adapter_image"] = image
             result = pipeline(**kwargs, callback_on_step_end=on_step_end).images[0]
+            if result.getbbox() is None:
+                worker.logger.warning("Generated image is completely black (getbbox() is None); retrying once with attention slicing enabled.")
+                if hasattr(pipeline, "enable_attention_slicing"):
+                    pipeline.enable_attention_slicing()
+                result = pipeline(**kwargs, callback_on_step_end=on_step_end).images[0]
+                if result.getbbox() is None:
+                    raise RuntimeError("Generated image is completely black even after retrying with attention slicing enabled.")
         upscale_warning = ""
         if ai_upscale:
             _set_generation_progress(
