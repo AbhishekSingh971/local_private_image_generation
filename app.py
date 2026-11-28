@@ -3199,7 +3199,7 @@ def _load_cpu_or_gpu_pipeline(
                         "model folder at models/stable-diffusion-v1-5 or set SD_MODEL_PATH in .env. "
                         "CPU fallback will not download model weights automatically."
                     )
-            dtype = torch.float16 if use_cuda else torch.float32
+            dtype = (torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16) if use_cuda else torch.float32
             controlnet = None
             if mode == "pose_img2img":
                 from diffusers import ControlNetModel, StableDiffusionControlNetImg2ImgPipeline
@@ -3257,19 +3257,6 @@ def _load_cpu_or_gpu_pipeline(
                 loaded = loaded.to("cuda" if use_cuda else "cpu")
                 if hasattr(loaded, "safety_checker"):
                     loaded.safety_checker = None
-                if use_cuda and dtype == torch.float16 and getattr(loaded, "vae", None) is not None:
-                    if hasattr(loaded, "upcast_vae"):
-                         loaded.upcast_vae()
-                    else:
-                        loaded.vae.to(dtype=torch.float32)
-                        _orig_decode = loaded.vae.decode
-                        _orig_encode = loaded.vae.encode
-                        def _decode_fp32(z, *args, **kwargs):
-                            return _orig_decode(z.to(dtype=torch.float32) if hasattr(z, "to") else z, *args, **kwargs)
-                            def _encode_fp32(x, *args, **kwargs):
-                                return _orig_encode(x.to(dtype=torch.float32) if hasattr(x, "to") else x, *args, **kwargs)
-                                loaded.vae.decode = _decode_fp32
-                                loaded.vae.encode = _encode_fp32
                 if not use_cuda:
                     loaded.enable_attention_slicing("max")
                 try:
