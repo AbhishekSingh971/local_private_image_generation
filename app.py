@@ -3209,7 +3209,7 @@ def _load_cpu_or_gpu_pipeline(
                 controlnet_subfolder = os.environ.get(
                     "FACE_POSE_CONTROLNET_SUBFOLDER", "diffusion_sd15"
                 ).strip()
-                controlnet_kwargs = {"torch_dtype": dtype}
+                controlnet_kwargs = {"torch_dtype": dtype, "low_cpu_mem_usage": False}
                 if controlnet_subfolder and controlnet_subfolder.lower() not in {"none", "root", "/"}:
                     controlnet_kwargs["subfolder"] = controlnet_subfolder
                 controlnet = ControlNetModel.from_pretrained(controlnet_id, **controlnet_kwargs)
@@ -3224,7 +3224,7 @@ def _load_cpu_or_gpu_pipeline(
             kwargs = {
                 "torch_dtype": dtype,
                 "safety_checker": None,
-                "requires_safety_checker": False,
+                "requires_safety_checker": False, "low_cpu_mem_usage": False,
             }
             if controlnet is not None:
                 kwargs["controlnet"] = controlnet
@@ -3234,7 +3234,7 @@ def _load_cpu_or_gpu_pipeline(
                 if not (finetuned_unet_path / "config.json").is_file():
                     raise ValueError("The selected full fine-tuned SD 1.5 U-Net checkpoint is incomplete.")
                 kwargs["unet"] = UNet2DConditionModel.from_pretrained(
-                    str(finetuned_unet_path), torch_dtype=dtype, local_files_only=True,
+                    str(finetuned_unet_path), torch_dtype=dtype, local_files_only=True, low_cpu_mem_usage=False,
                 )
             if isinstance(local_model, Path):
                 if not (local_model / "model_index.json").is_file():
@@ -4442,10 +4442,10 @@ def generate_video():
             )
             with model_lock:
                 if video_pipe is None:
-                    adapter = MotionAdapter.from_pretrained(str(MOTION_DIR), local_files_only=True, torch_dtype=torch.float16)
+                    adapter = MotionAdapter.from_pretrained(str(MOTION_DIR), local_files_only=True, torch_dtype=torch.float16, low_cpu_mem_usage=False)
                     video_pipe = AnimateDiffPipeline.from_pretrained(
                         str(MODEL_DIR), motion_adapter=adapter, local_files_only=True,
-                        torch_dtype=torch.float16, safety_checker=None, requires_safety_checker=False,
+                        torch_dtype=torch.float16, safety_checker=None, requires_safety_checker=False, low_cpu_mem_usage=False,
                     )
                     video_pipe.enable_vae_slicing()
                     video_pipe.to("cuda")
