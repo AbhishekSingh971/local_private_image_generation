@@ -3260,8 +3260,6 @@ def _load_cpu_or_gpu_pipeline(
                 if use_cuda and dtype == torch.float16 and getattr(loaded, "vae", None) is not None:
                     if hasattr(loaded, "upcast_vae"):
                          loaded.upcast_vae()
-                    if getattr(loaded.vae, "dtype", None) != torch.float32:
-                         loaded.vae.to(dtype=torch.float32)
                 if not use_cuda:
                     loaded.enable_attention_slicing("max")
                 try:
