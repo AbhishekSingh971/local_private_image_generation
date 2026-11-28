@@ -3,8 +3,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from instruction_policy import build_instruction_guidance
-
 FIELD_LABELS = {
     "style": "Visual style",
     "composition": "Composition",
@@ -56,13 +54,4 @@ def build_structured_prompt(
             if len(value) > 240:
                 raise ValueError("Environment description must be 240 characters or fewer.")
         parts.append(f"{label}: {value}.")
-
-    # These are guidance, not hard constraints: explicit user edits take priority.
-    guidance = build_instruction_guidance(
-        original,
-        has_reference_image=has_reference_image,
-        has_trained_identity=has_trained_identity,
-    )
-    if guidance:
-        parts.append(guidance)
     return " ".join(parts)
