@@ -24,7 +24,7 @@ def select_compute_backend(
            return "cpu"
        if local_gpu_available:
             return "local_gpu"
-        if cloud_gpu_available:
+       if cloud_gpu_available:
             return "cloud_gpu"
         return "cpu"
 
