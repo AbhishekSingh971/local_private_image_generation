@@ -128,7 +128,7 @@ def remote_generation_progress(task_id):
 
 @worker.errorhandler(413)
 def request_too_large(_error):
-    return jsonify(error="Request too large. Keep each request under 64 MB."), 413
+    return jsonify(error="Request too large. Keep each request under 512 MB."), 413
 
 
 def _valid_profile(profile_id):
@@ -346,8 +346,8 @@ def remote_train_profile():
         vram_gb = torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)
         validate_training_vram(training_mode, vram_gb)
         photo_uploads = request.files.getlist("photos")
-        images = local_engine._parse_uploads(photo_uploads)
-        if len(images) < 5:
+        parsed_photos = [(upload, img) for upload in photo_uploads for img in local_engine._parse_uploads([upload])]
+        if len(parsed_photos) < 5:
             raise ValueError("At least 5 valid approved face photos are required.")
         caption_by_name = {}
         for caption_file in request.files.getlist("captions"):
@@ -369,7 +369,7 @@ def remote_train_profile():
         create_profile(name, profile_id=profile_id, token=token, description=description)
         approved_filenames = []
         worker_dataset = dataset_dir(profile_id)
-        for upload, image in zip(photo_uploads, images):
+        for upload, image in parsed_photos:
             filename = f"approved_{uuid.uuid4().hex}.jpg"
             saved_path = worker_dataset / filename
             image.convert("RGB").save(saved_path, format="JPEG", quality=95, optimize=True)
@@ -549,6 +549,7 @@ def _run_async_remote_generation(job_id, form_data, file_data):
                 status_code = response.status_code
                 body = response.get_data()
                 content_type = response.mimetype
+                result_headers = dict(response.headers)
             if status_code == 429:
                 # Another worker workload acquired the shared GPU lock first.
                 # Keep this task queued instead of failing the face-angle batch.
@@ -566,7 +567,7 @@ def _run_async_remote_generation(job_id, form_data, file_data):
                 return
             with REMOTE_GENERATION_JOBS_LOCK:
                 job = REMOTE_GENERATION_JOBS.get(job_id, {})
-                job.update(status="completed", result=body, content_type=content_type, finished_at=time.time())
+                job.update(status="completed", result=body, content_type=content_type, result_headers=result_headers, finished_at=time.time())
             return
     except Exception as exc:
         with REMOTE_GENERATION_JOBS_LOCK:
@@ -584,7 +585,7 @@ def remote_generate_async():
     with REMOTE_GENERATION_JOBS_LOCK:
         existing = REMOTE_GENERATION_JOBS.get(task_id)
         if existing:
-            if existing.get("job_type") not in {None, "regional_inpaint"}:
+            if existing.get("job_type") not in {None, "image"}:
                 return jsonify(error="Task ID is already assigned to a different GPU job."), 409
             return jsonify(job_id=task_id, status=existing.get("status", "queued")), 202
         active_jobs = sum(
@@ -647,7 +648,7 @@ def remote_generation_job_result(job_id):
         result_headers = dict(job.get("result_headers") or {})
     response = send_file(io.BytesIO(result), mimetype=content_type, download_name="generated.png")
     for header, value in result_headers.items():
-        if header == "X-Inpaint-Metadata":
+        if header in {"X-Inpaint-Metadata", "X-Identity-Conditioning", "X-Prompt-Token-Count", "X-Upscale-Warning", "X-Face-Restoration-Warning", "X-Face-Restoration-Status"}:
             response.headers[header] = value
     return response
 
@@ -751,7 +752,7 @@ def remote_regional_inpaint():
         result.save(output, format="PNG", optimize=True)
         output.seek(0)
         response = send_file(output, mimetype="image/png", download_name="regional-repair.png")
-        response.headers["X-Inpaint-Metadata"] = json.dumps(_metadata, separators=(",", ":"), ensure_ascii=True)[:1800]
+        response.headers["X-Inpaint-Metadata"] = json.dumps(_metadata, separators=(",", ":"), ensure_ascii=True)
         _set_generation_progress(
             task_id, asset_type="image", status="completed", progress=100,
             current_step=steps, total_steps=steps, stage="completed",
@@ -840,7 +841,7 @@ def remote_regional_inpaint_async():
     with REMOTE_GENERATION_JOBS_LOCK:
         existing = REMOTE_GENERATION_JOBS.get(task_id)
         if existing:
-            if existing.get("job_type") not in {None, "image"}:
+            if existing.get("job_type") not in {None, "regional_inpaint"}:
                 return jsonify(error="Task ID is already assigned to a different GPU job."), 409
             return jsonify(job_id=task_id, status=existing.get("status", "queued")), 202
         if len(REMOTE_GENERATION_JOBS) >= 40:
@@ -1067,6 +1068,25 @@ def remote_generate():
                 if getattr(pipeline, "_private_face_ip_adapter_loaded", False):
                     kwargs["ip_adapter_image"] = image
             result = pipeline(**kwargs, callback_on_step_end=on_step_end).images[0]
+            if result.getbbox() is None:
+             unet_dtype = getattr(getattr(pipeline, "unet", None), "dtype", None)
+            vae_dtype = getattr(getattr(pipeline, "vae", None), "dtype", None)
+            prompt_embeds_tensor = kwargs.get("prompt_embeds")
+            prompt_embeds_nonfinite = bool(torch.isnan(prompt_embeds_tensor).any().item() or torch.isinf(prompt_embeds_tensor).any().item()) if isinstance(prompt_embeds_tensor, torch.Tensor) else None
+            worker.logger.warning("Generated image is black (getbbox() is None): unet.dtype=%s vae.dtype=%s prompt_embeds_nan_or_inf=%s", unet_dtype, vae_dtype, prompt_embeds_nonfinite)
+            if hasattr(torch.backends, "cuda") and hasattr(torch.backends.cuda, "enable_flash_sdp"): torch.backends.cuda.enable_flash_sdp(False)
+            if hasattr(torch.backends, "cuda") and hasattr(torch.backends.cuda, "enable_mem_efficient_sdp"): torch.backends.cuda.enable_mem_efficient_sdp(False)
+            pipeline.to(torch.float32)
+            retry_kwargs = dict(kwargs)
+            if "prompt_embeds" in retry_kwargs:
+                retry_kwargs.pop("prompt_embeds", None)
+                retry_kwargs.pop("negative_prompt_embeds", None)
+                retry_kwargs["prompt"] = effective_prompt
+                retry_kwargs["negative_prompt"] = effective_negative_prompt or None
+            retry_kwargs["generator"] = torch.Generator(device="cuda").manual_seed(int(seed) + 1)
+            result = pipeline(**retry_kwargs, callback_on_step_end=on_step_end).images[0]
+            if result.getbbox() is None:
+                raise RuntimeError(f"Generated image is completely black even after float32/SDPA retry (unet.dtype={getattr(getattr(pipeline, 'unet', None), 'dtype', None)}, vae.dtype={getattr(getattr(pipeline, 'vae', None), 'dtype', None)})")
         upscale_warning = ""
         if ai_upscale:
             _set_generation_progress(

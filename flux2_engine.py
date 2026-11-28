@@ -24,7 +24,7 @@ def load_flux2_pipeline(source: str | Path | None = None, *, device: str = "cuda
     """Load the 4B distilled pipeline with CPU offload for supported CUDA cards."""
     global _PIPELINE, _PIPELINE_SOURCE
 
-    if device != "cuda":
+    if device != "cuda" and not str(device).startswith("cuda:"):
         raise RuntimeError("FLUX.2 Klein requires a CUDA GPU. Select a configured local or remote GPU worker.")
 
     import torch
@@ -41,11 +41,12 @@ def load_flux2_pipeline(source: str | Path | None = None, *, device: str = "cuda
         if _PIPELINE is not None and _PIPELINE_SOURCE == cache_key:
             return _PIPELINE
 
-        _PIPELINE = None
-        _PIPELINE_SOURCE = None
-        import gc
-        gc.collect()
-        torch.cuda.empty_cache()
+          with _INFERENCE_LOCK:
+          _PIPELINE = None
+          _PIPELINE_SOURCE = None
+            import gc
+            gc.collect()
+            torch.cuda.empty_cache()
 
         try:
             from diffusers import Flux2KleinPipeline
@@ -85,6 +86,8 @@ def generate_flux2_image(
     width: int | None = None,
     height: int | None = None,
     source: str | Path | None = None,
+    cancel_event: Any = None,
+    callback_on_step_end: Any = None,
 ) -> dict[str, Any]:
     """Generate or edit an image with the original compiled prompt unchanged."""
     clean_prompt = str(prompt or "")
@@ -109,8 +112,26 @@ def generate_flux2_image(
             kwargs["width"] = int(width)
         if height is not None:
             kwargs["height"] = int(height)
-
-    # The distilled pipeline has no negative_prompt or strength input. Keep the
+            
+    def _cancelled() -> bool:
+        if cancel_event is None:
+            return False
+            is_set = getattr(cancel_event, "is_set", None)
+            return bool(is_set()) if callable(is_set) else bool(cancel_event()) if callable(cancel_event) else bool(cancel_event)
+        if _cancelled():
+        raise RuntimeError("FLUX.2 Klein generation cancelled.")
+    if cancel_event is not None or callback_on_step_end is not None:
+        def _on_step_end(pipe, step_index, timestep, callback_kwargs):
+            if _cancelled():
+                pipe._interrupt = True
+                raise RuntimeError("FLUX.2 Klein generation cancelled.")
+              if callback_on_step_end is not None:
+                  res = callback_on_step_end(pipe, step_index, timestep, callback_kwargs)
+                  return callback_kwargs if res is None else res
+              return callback_kwargs
+            kwargs["callback_on_step_end"] = _on_step_end
+    
+# The distilled pipeline has no negative_prompt or strength input. Keep the
     # exact prompt path and make concurrent access explicit.
     if not _INFERENCE_LOCK.acquire(blocking=False):
         raise RuntimeError("FLUX.2 Klein is busy with another generation. Retry shortly.")

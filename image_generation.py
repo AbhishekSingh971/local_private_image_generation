@@ -83,18 +83,9 @@ _HUMAN_SUBJECT = re.compile(
     r"character|subject|bride|groom|actor|actress|dancer|athlete)\b",
     re.IGNORECASE,
 )
-
-_PHOTO_PREFIX = (
-    "photorealistic photograph, natural skin and material texture, lifelike details, "
-    "realistic lighting and shadows, natural colors, "
-)
-_FULL_BODY_PREFIX = (
-    "photorealistic full-body photograph, entire person visible from head to feet, "
-    "feet inside the frame, centered subject with space above the head and below the feet, "
-    "camera pulled back, natural anatomy and realistic textures, "
-)
-_PHOTO_NEGATIVE = (
-    "blurry, low detail, distorted face, asymmetrical eyes, deformed anatomy, "
+_QUALITY_NEGATIVE = "blurry, low detail, out of focus, low quality, lowres, jpeg artifacts, watermark, text"
+_HUMAN_ANATOMY_NEGATIVE = (
+    "distorted face, asymmetrical eyes, deformed anatomy, "
     "missing limbs, missing arms, missing shoulders, extra limbs, duplicate body parts, "
     "malformed hands, fused fingers, extra fingers, missing fingers, twisted joints, "
     "disconnected limbs, unnatural torso, distorted hips, unnatural body proportions"
@@ -103,11 +94,7 @@ _FULL_BODY_NEGATIVE = (
     "cropped body, cut off feet, cut off head, out of frame, incomplete body, "
     "missing arm, missing leg, missing shoulder, extra arm, extra leg"
 )
-_ANATOMY_DETAIL = (
-    "anatomically coherent adult human body, complete shoulders and limbs, "
-    "natural joint placement, balanced shoulders and hips, coherent torso and pelvis, "
-    "realistic facial structure, symmetrical eyes, natural skin texture, "
-)
+
 
 
 def resolve_image_dimensions(aspect_ratio: str = "portrait", model_family: str = "sd15") -> tuple[int, int]:
@@ -164,8 +151,7 @@ def build_generation_prompts(
     if key == "standard" or not clean_prompt:
         return clean_prompt, clean_negative
 
-    if _NON_PHOTO_STYLE.search(clean_prompt):
-        return clean_prompt, clean_negative
+   
 
     is_human = bool(_HUMAN_SUBJECT.search(clean_prompt))
     explicit_full_body = bool(re.search(
@@ -184,39 +170,16 @@ def build_generation_prompts(
     )
     use_full_body_constraints = use_full_body_framing
 
-    prefix = _FULL_BODY_PREFIX if use_full_body_framing else _PHOTO_PREFIX
-    if key in {"photorealistic", "full_body_photo"} and is_human:
-        prefix += _ANATOMY_DETAIL
-    # Give multi-person beach scenes explicit composition guidance. SD 1.5 often
-    # merges nearby people or drops limbs when a group scene is described only
-    # in natural language, so make the spatial arrangement and framing explicit.
-    beach_group_scene = (
-        bool(re.search(r"\bbeach\b|\bseaside\b|\bshoreline\b", clean_prompt, re.IGNORECASE))
-        and bool(re.search(r"\bwoman\b|\bwomen\b|\bfemale\b", clean_prompt, re.IGNORECASE))
-        and bool(re.search(r"\b(?:two|2)\s+(?:(?:adult|naked|shirtless)\s+)*(?:men|males)\b", clean_prompt, re.IGNORECASE))
-    )
-    if beach_group_scene:
-        prefix = (
-            "photorealistic wide full-body beach photograph, three separate adult people "
-            "visible head to toe, woman centered with two adult men positioned separately "
-            "one on each side, clear space between each person, all faces and limbs visible, "
-            "tropical trees clearly visible in the background, natural daylight, "
-            "realistic camera perspective, "
-        ) + prefix
+   
 
-    negative_prefix = _PHOTO_NEGATIVE
+    negative_prefix = _QUALITY_NEGATIVE
+    if is_human:
+        negative_prefix = _HUMAN_ANATOMY_NEGATIVE + ", " + negative_prefix
     if use_full_body_constraints:
         negative_prefix = _FULL_BODY_NEGATIVE + ", " + negative_prefix
-    if beach_group_scene:
-        negative_prefix += (
-            ", extra people, duplicated people, merged bodies, fused torsos, overlapping "
-            "limbs, hidden arms, hidden legs, cropped feet, cropped heads, out of frame, "
-            "extra hands, malformed fingers, distorted faces, text, watermark"
-        )
-
-    enhanced_prompt = clean_prompt if clean_prompt.lower().startswith(prefix.rstrip(", ").lower()) else prefix + clean_prompt
+   
     enhanced_negative = ", ".join(part for part in (negative_prefix, clean_negative) if part)
-    return enhanced_prompt, enhanced_negative
+    return clean_prompt, enhanced_negative
 
 def infer_reference_strength(prompt: str, *, has_reference_image: bool) -> float:
     """Choose img2img denoising strength from the requested edit scope.

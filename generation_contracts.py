@@ -13,6 +13,8 @@ def preserve_generation_text(value: object, field_name: str) -> str:
 
 def ensure_token_capacity(token_count: int, maximum_tokens: int, field_name: str = "Prompt") -> int:
     """Fail explicitly rather than allowing a model tokenizer to silently truncate."""
+    if isinstance(token_count, bool) or isinstance(maximum_tokens, bool):
+        raise ValueError("Token count and maximum token capacity must be valid positive values.")
     count = int(token_count)
     maximum = int(maximum_tokens)
     if count < 0 or maximum < 1:
@@ -65,7 +67,7 @@ def validate_diffusion_prompt_capacity(
     counts: dict[str, int] = {}
     for attribute, tokenizer in tokenizers:
         maximum = getattr(tokenizer, "model_max_length", None)
-        if not isinstance(maximum, int) or maximum < 1 or maximum > 100000:
+        if isinstance(maximum, bool) or not isinstance(maximum, int) or maximum < 1 or maximum > 100000:
             raise RuntimeError(
                 f"Could not determine the {attribute} context limit. Generation was stopped to avoid silent truncation."
             )
@@ -183,6 +185,11 @@ def encode_sd15_prompt_embeddings(
     positive_embeds, negative_embeds = embedder.pad_conditioning_tensors_to_same_length(
         [positive_embeds, negative_embeds]
     )
+    
+    target_dtype = getattr(getattr(pipeline, "unet", None), "dtype", positive_embeds.dtype)
+    if target_dtype is not None:
+        positive_embeds = positive_embeds.to(dtype=target_dtype)
+        negative_embeds = negative_embeds.to(dtype=target_dtype)
     chunk_count = max(1, (largest_count + 74) // 75)
     return {
         "prompt_embeds": positive_embeds,

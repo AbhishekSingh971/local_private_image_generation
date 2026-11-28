@@ -49,7 +49,7 @@
           <p id="faceAnglesProgressDetail" class="progress-detail">Waiting to start.</p>
         </div>
       </div>
-      <div class="photo-source" data-source-panel="body" hidden>
+      <div class="photo-source" data-source-panel="body" hidden data-dataset-type="body_angles">
         <h3>Shared body-type model</h3>
         <p>Generate five full-body samples from a text prompt—no reference photo is required. These samples belong to a shared body model, not a specific face, so the model can be reused with any face identity.</p>
         <label for="bodyGroupTitle">Dataset group name</label>
@@ -57,6 +57,7 @@
         <label for="bodyTypePrompt">Body type / figure prompt</label>
         <textarea id="bodyTypePrompt" rows="4" maxlength="1000" placeholder="Photorealistic full-body adult model, naturally curvy athletic build, defined waist, broad shoulders, proportionate hips and thighs, realistic anatomy, neutral studio background"></textarea>
         <p class="field-help">Describe body proportions and shape, not a person's identity. The generated examples are added to the shared body dataset automatically.</p>
+            <input type="hidden" id="bodyDatasetType" name="dataset_type" value="body_angles"><div class="target-selection"><div class="target-selection-header"><span class="field-label">Body angles to generate (body_angles)</span></div><div id="bodyAngleChecklist" class="target-checklist"><label class="target-chip"><input type="checkbox" name="body_angles" value="front" data-dataset-type="body_angles" checked> Front</label><label class="target-chip"><input type="checkbox" name="body_angles" value="3/4" data-dataset-type="body_angles" checked> 3/4</label><label class="target-chip"><input type="checkbox" name="body_angles" value="side" data-dataset-type="body_angles" checked> Side</label><label class="target-chip"><input type="checkbox" name="body_angles" value="back" data-dataset-type="body_angles" checked> Back</label></div><p class="field-help">Select the body angles for dataset_type="body_angles" and train a modular Body LoRA alongside the multi-angle face profile.</p></div>
         <div class="actions">
           <button type="button" id="generateBodyDatasetButton">Generate 5 body samples</button>
           <button type="button" id="trainGlobalBodyButton" class="secondary-button">Train shared body model</button>

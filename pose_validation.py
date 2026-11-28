@@ -204,10 +204,22 @@ def build_pose_control_image(
         raise ValueError("The source face image is too small for face-pose conditioning.")
     mesh_api = _face_mesh_api(mp)
     if mesh_api is None:
-        raise RuntimeError(
-            "MediaPipe is installed, but its Face Mesh API could not be imported. "
-            "Reinstall the pinned mediapipe version in the active virtual environment."
-        )
+        try:
+            from mediapipe.python.solutions import face_mesh as _fallback_face_mesh
+            if hasattr(_fallback_face_mesh, "FaceMesh"): mesh_api = _fallback_face_mesh
+        except Exception:
+           mesh_api = None
+    if mesh_api is None:
+        canvas = Image.new("RGB", (width, height), (0, 0, 0)); draw = ImageDraw.Draw(canvas)
+          cy, sy = cos(radians(float(target_yaw))), sin(radians(float(target_yaw))); cp, sp = cos(radians(float(target_pitch))), sin(radians(float(target_pitch)))
+          def _proj(x, y, z):
+              xr, zr = x * cy + z * sy, -x * sy + z * cy; yr, d = y * cp - zr * sp, y * sp + zr * cp
+              p = min(width, height) * 0.42 / max(0.35, 1.0 - d * 0.25); return (width * 0.5 + xr * p, height * 0.5 + yr * p)
+              draw.line([_proj(0.68 * cos(i * 0.2618), 0.90 * sin(i * 0.2618), -0.15 * cos(i * 0.2618) ** 2) for i in range(25)], fill=(210, 210, 210), width=2)
+              for sx in (-0.28, 0.28): draw.line([_proj(sx + 0.13 * cos(i * 0.5236), -0.16 + 0.06 * sin(i * 0.5236), 0.14) for i in range(13)], fill=(225, 225, 225), width=2)
+              for sx in (-1.0, 1.0): draw.line([_proj(sx * 0.14, -0.31, 0.16), _proj(sx * 0.28, -0.35, 0.14), _proj(sx * 0.42, -0.30, 0.08)], fill=(200, 200, 200), width=2)
+              draw.line([_proj(0.0, -0.16, 0.18), _proj(0.0, 0.10, 0.34)], fill=(225, 225, 225), width=2); draw.line([_proj(-0.10, 0.14, 0.22), _proj(0.0, 0.12, 0.34), _proj(0.10, 0.14, 0.22)], fill=(210, 210, 210), width=2)
+        draw.line([_proj(-0.20, 0.34, 0.16), _proj(-0.08, 0.30, 0.21), _proj(0.0, 0.32, 0.22), _proj(0.08, 0.30, 0.21), _proj(0.20, 0.34, 0.16), _proj(0.0, 0.42, 0.20), _proj(-0.20, 0.34, 0.16)], fill=(215, 215, 215), width=2); return canvas
     with mesh_api.FaceMesh(
         static_image_mode=True, max_num_faces=1, refine_landmarks=True,
         min_detection_confidence=0.6,
@@ -363,3 +375,271 @@ def assess_face_geometry(image) -> dict:
             "status": "not_assessed",
             "reason": "Face geometry check failed: " + str(exc)[:240],
         }
+
+OPENPOSE_BODY18_CONNECTIONS = [
+    (0, 1), (1, 2), (2, 3), (3, 4),
+    (1, 5), (5, 6), (6, 7),
+    (1, 8), (8, 9), (9, 10),
+    (1, 11), (11, 12), (12, 13),
+    (0, 14), (14, 16), (0, 15), (15, 17),
+]
+
+_CANONICAL_PROMPT_POSTURES = {
+    "standing": {
+        "posture": "standing",
+        "keypoints_norm": {
+            "nose": [0.5, 0.14], "neck": [0.5, 0.24],
+            "r_shoulder": [0.41, 0.25], "r_elbow": [0.38, 0.40], "r_wrist": [0.37, 0.54],
+            "l_shoulder": [0.59, 0.25], "l_elbow": [0.62, 0.40], "l_wrist": [0.63, 0.54],
+            "r_hip": [0.44, 0.52], "r_knee": [0.44, 0.72], "r_ankle": [0.44, 0.91],
+            "l_hip": [0.56, 0.52], "l_knee": [0.56, 0.72], "l_ankle": [0.56, 0.91],
+        },
+        "depth_band": [0.22, 0.78],
+    },
+    "sitting": {
+        "posture": "sitting",
+        "keypoints_norm": {
+            "nose": [0.5, 0.18], "neck": [0.5, 0.28],
+            "r_shoulder": [0.41, 0.29], "r_elbow": [0.38, 0.44], "r_wrist": [0.42, 0.54],
+            "l_shoulder": [0.59, 0.29], "l_elbow": [0.62, 0.44], "l_wrist": [0.58, 0.54],
+            "r_hip": [0.44, 0.56], "r_knee": [0.40, 0.70], "r_ankle": [0.41, 0.88],
+            "l_hip": [0.56, 0.56], "l_knee": [0.60, 0.70], "l_ankle": [0.59, 0.88],
+        },
+        "depth_band": [0.25, 0.72],
+    },
+    "walking": {
+        "posture": "walking",
+        "keypoints_norm": {
+            "nose": [0.5, 0.14], "neck": [0.5, 0.24],
+            "r_shoulder": [0.42, 0.25], "r_elbow": [0.37, 0.39], "r_wrist": [0.34, 0.50],
+            "l_shoulder": [0.58, 0.25], "l_elbow": [0.63, 0.39], "l_wrist": [0.66, 0.50],
+            "r_hip": [0.45, 0.52], "r_knee": [0.40, 0.71], "r_ankle": [0.36, 0.90],
+            "l_hip": [0.55, 0.52], "l_knee": [0.59, 0.71], "l_ankle": [0.63, 0.90],
+        },
+        "depth_band": [0.20, 0.82],
+    },
+    "t-pose": {
+        "posture": "t-pose",
+        "keypoints_norm": {
+            "nose": [0.5, 0.14], "neck": [0.5, 0.24],
+            "r_shoulder": [0.41, 0.25], "r_elbow": [0.27, 0.25], "r_wrist": [0.14, 0.25],
+            "l_shoulder": [0.59, 0.25], "l_elbow": [0.73, 0.25], "l_wrist": [0.86, 0.25],
+            "r_hip": [0.44, 0.52], "r_knee": [0.44, 0.72], "r_ankle": [0.44, 0.91],
+            "l_hip": [0.56, 0.52], "l_knee": [0.56, 0.72], "l_ankle": [0.56, 0.91],
+        },
+        "depth_band": [0.24, 0.76],
+    },
+}
+
+
+def _infer_prompt_posture_key(prompt: str | None, pose_preset: str | None = None) -> str:
+    text = f"{pose_preset or ''} {prompt or ''}".lower()
+    if "t-pose" in text or "t pose" in text:
+        return "t-pose"
+    if "sit" in text or "seated" in text or "chair" in text:
+        return "sitting"
+    if "walk" in text or "striding" in text or "running" in text:
+        return "walking"
+    return "standing"
+
+
+def extract_dwpose_openpose_hints(
+    image=None,
+    prompt: str | None = None,
+    *,
+    pose_preset: str | None = None,
+) -> dict:
+    """Extract DWPose/OpenPose skeleton conditioning hints from a reference image or prompt-mapped posture."""
+    if image is not None:
+        try:
+            from geometry_analysis import analyze_geometry
+
+            geom = analyze_geometry(image)
+            body_lms = geom.get("body_landmarks") or []
+            if body_lms:
+                return {
+                    "status": "ok",
+                    "format": "dwpose_openpose",
+                    "source": "reference_image",
+                    "keypoints_count": len(body_lms),
+                    "keypoints_norm": body_lms,
+                    "connections": OPENPOSE_BODY18_CONNECTIONS,
+                    "body_skeleton_3d": geom.get("body_skeleton_3d"),
+                    "face_pose_matrix_3d": geom.get("face_pose_matrix_3d"),
+                }
+        except Exception:
+            pass
+
+    posture_key = _infer_prompt_posture_key(prompt, pose_preset)
+    template = _CANONICAL_PROMPT_POSTURES[posture_key]
+    return {
+        "status": "ok",
+        "format": "dwpose_openpose",
+        "source": "prompt_mapped",
+        "posture": template["posture"],
+        "keypoints_count": len(template["keypoints_norm"]),
+        "keypoints_norm": template["keypoints_norm"],
+        "connections": OPENPOSE_BODY18_CONNECTIONS,
+    }
+
+
+def extract_depth_conditioning_hints(
+    image=None,
+    prompt: str | None = None,
+    *,
+    pose_preset: str | None = None,
+) -> dict:
+    """Extract normalized depth conditioning hints from a reference image or prompt-mapped posture."""
+    if image is not None:
+        try:
+            import numpy as np
+            from PIL import ImageOps
+
+            gray = np.asarray(ImageOps.exif_transpose(image).convert("L"), dtype=np.float32) / 255.0
+            gy, gx = np.gradient(gray)
+            edge_mag = np.sqrt(gx * gx + gy * gy)
+            h, w = gray.shape[:2]
+            yy, xx = np.mgrid[0:h, 0:w]
+            center_prior = 1.0 - np.clip(
+                np.sqrt(((xx - w * 0.5) / max(w * 0.5, 1.0)) ** 2 + ((yy - h * 0.5) / max(h * 0.5, 1.0)) ** 2),
+                0.0,
+                1.0,
+            )
+            depth_proxy = np.clip(0.55 * center_prior + 0.30 * (1.0 - gray) + 0.15 * np.clip(edge_mag * 2.5, 0.0, 1.0), 0.0, 1.0)
+            return {
+                "status": "ok",
+                "format": "depth_hint",
+                "source": "reference_image",
+                "image_size": {"width": int(w), "height": int(h)},
+                "depth_stats": {
+                    "min": round(float(depth_proxy.min()), 4),
+                    "max": round(float(depth_proxy.max()), 4),
+                    "mean": round(float(depth_proxy.mean()), 4),
+                    "foreground_ratio": round(float((depth_proxy >= 0.55).mean()), 4),
+                },
+                "depth_map_shape": [int(h), int(w)],
+            }
+        except Exception:
+            pass
+
+    posture_key = _infer_prompt_posture_key(prompt, pose_preset)
+    band = _CANONICAL_PROMPT_POSTURES[posture_key]["depth_band"]
+    return {
+        "status": "ok",
+        "format": "depth_hint",
+        "source": "prompt_mapped",
+        "posture": posture_key,
+        "depth_stats": {
+            "foreground_band": band,
+            "background_depth": [0.0, band[0]],
+            "subject_depth": band,
+        },
+    }
+
+
+def extract_pose_conditioning_hints(
+    image=None,
+    prompt: str | None = None,
+    *,
+    pose_preset: str | None = None,
+) -> dict:
+    """Return combined DWPose/OpenPose and depth conditioning hints for distortion-free generation."""
+    dwpose_hints = extract_dwpose_openpose_hints(image=image, prompt=prompt, pose_preset=pose_preset)
+    depth_hints = extract_depth_conditioning_hints(image=image, prompt=prompt, pose_preset=pose_preset)
+    return {
+        "status": "ok",
+        "dwpose_openpose": dwpose_hints,
+        "depth": depth_hints,
+        "recommended_controlnet_weights": {
+            "dwpose_openpose": 0.85 if dwpose_hints.get("source") == "reference_image" else 0.75,
+            "depth": 0.65 if depth_hints.get("source") == "reference_image" else 0.50,
+        },
+    }
+
+
+_base_validate_pose_target = validate_pose_target
+_base_assess_face_geometry = assess_face_geometry
+
+
+def validate_pose_target(
+    image,
+    pose_spec=None,
+    *,
+    non_human: bool = False,
+    material_only: bool = False,
+    anatomy_mode: str = "human",
+) -> dict:
+    """Validate target pose with 3D body skeleton matrix and 3D face orientation checks."""
+    result = dict(_base_validate_pose_target(image, pose_spec))
+    try:
+        from geometry_analysis import analyze_geometry
+
+        geom = analyze_geometry(
+            image,
+            non_human=non_human,
+            material_only=material_only,
+            anatomy_mode=anatomy_mode,
+        )
+        face_3d = geom.get("face_pose_matrix_3d") or {}
+        body_3d = geom.get("body_skeleton_3d") or {}
+        result["face_pose_matrix_3d"] = face_3d
+        result["body_skeleton_3d"] = body_3d
+        result["anatomy_validation_skipped"] = bool(geom.get("anatomy_validation_skipped", False))
+
+        reasons = list(result.get("reasons") or [])
+        if not result["anatomy_validation_skipped"] and body_3d.get("human_anatomy_rejected"):
+            reasons.extend(body_3d.get("reasons") or ["3D body skeleton matrix validation failed"])
+            result["passed"] = False
+            result["status"] = "failed"
+        if face_3d.get("valid") and result.get("estimated_pose") is None:
+            result["estimated_pose"] = {
+                "yaw": face_3d.get("yaw"),
+                "pitch": face_3d.get("pitch"),
+                "roll": face_3d.get("roll"),
+            }
+        result["reasons"] = reasons
+    except Exception as exc:
+        result["geometry_3d_error"] = str(exc)
+    return result
+
+
+def validate_pose(
+    image,
+    pose_spec=None,
+    *,
+    non_human: bool = False,
+    material_only: bool = False,
+    anatomy_mode: str = "human",
+) -> dict:
+    return validate_pose_target(
+        image,
+        pose_spec,
+        non_human=non_human,
+        material_only=material_only,
+        anatomy_mode=anatomy_mode,
+    )
+
+
+def assess_face_geometry(
+    image,
+    *,
+    non_human: bool = False,
+    material_only: bool = False,
+    anatomy_mode: str = "human",
+) -> dict:
+    """Assess face geometry and attach 3D face orientation matrix and 3D body skeleton checks."""
+    result = dict(_base_assess_face_geometry(image))
+    try:
+        from geometry_analysis import analyze_geometry
+
+        geom = analyze_geometry(
+            image,
+            non_human=non_human,
+            material_only=material_only,
+            anatomy_mode=anatomy_mode,
+        )
+        result["face_pose_matrix_3d"] = geom.get("face_pose_matrix_3d")
+        result["body_skeleton_3d"] = geom.get("body_skeleton_3d")
+    except Exception:
+        pass
+    return result

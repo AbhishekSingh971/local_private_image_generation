@@ -171,13 +171,13 @@ def main():
     tokenizer = CLIPTokenizer.from_pretrained(str(BASE_MODEL), subfolder="tokenizer", local_files_only=True)
     scheduler = DDPMScheduler.from_pretrained(str(BASE_MODEL), subfolder="scheduler", local_files_only=True)
     text_encoder = CLIPTextModel.from_pretrained(
-        str(BASE_MODEL), subfolder="text_encoder", torch_dtype=dtype, local_files_only=True
+        str(BASE_MODEL), subfolder="text_encoder", torch_dtype=dtype, local_files_only=True, low_cpu_mem_usage=False
     )
     vae = AutoencoderKL.from_pretrained(
-        str(BASE_MODEL), subfolder="vae", torch_dtype=dtype, local_files_only=True
+        str(BASE_MODEL), subfolder="vae", torch_dtype=dtype, local_files_only=True, low_cpu_mem_usage=False
     )
     unet = UNet2DConditionModel.from_pretrained(
-        str(BASE_MODEL), subfolder="unet", torch_dtype=dtype, local_files_only=True
+        str(BASE_MODEL), subfolder="unet", torch_dtype=dtype, local_files_only=True, low_cpu_mem_usage=False
     )
     vae.requires_grad_(False)
     text_encoder.requires_grad_(False)

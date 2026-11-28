@@ -36,7 +36,7 @@ import importlib
 from importlib import metadata as package_metadata
 from flask import Flask, request, send_from_directory, send_file, jsonify, render_template, redirect, url_for, session
 from PIL import Image, ImageOps, UnidentifiedImageError
-
+import pipeline_orchestration
 from compute_routing import select_compute_backend, select_generation_backend
 from image_generation import build_generation_prompts, infer_reference_strength, resolve_generation_seed, resolve_image_dimensions, resolve_image_inference_steps, validate_image_preset
 from image_upscaling import resolve_upscale_options, upscale_image
@@ -1089,15 +1089,21 @@ def dashboard():
         profile_count=_safe_profile_count(), recent_assets=_safe_list_assets(limit=8),
     )
 
-
+def _safe_body_profiles():
+    try:
+        profile = ensure_global_body_profile()
+        return [profile] if profile else []
+    except Exception:
+        return []
+        
 @app.get("/generate/image")
 def generate_image_page():
-    return render_template("generate_image.html", page_key="image", active_page="image")
+    return render_template("generate_image.html", page_key="image", active_page="image", body_profiles=_safe_body_profiles())
 
 
 @app.get("/generate/video")
 def generate_video_page():
-    return render_template("generate_video.html", page_key="video", active_page="video")
+    return render_template("generate_video.html", page_key="video", active_page="video", body_profiles=_safe_body_profiles())
 
 
 @app.get("/faces")
@@ -1316,7 +1322,7 @@ def api_create_face_dataset_group(profile_id):
             return jsonify(error="Face profile not found."), 404
         title = _clean_prompt(request.form.get("title"), "Dataset group title", 120)
         dataset_type = (request.form.get("dataset_type") or "face_angles").strip().lower()
-        if dataset_type not in {"face_angles", "expressions"}:
+        if dataset_type not in {"face_angles", "expressions", "body_angles"}:
             return jsonify(error="Choose face_angles or expressions for a face-specific dataset."), 400
         uploads = request.files.getlist("source_image")
         if not uploads or not uploads[0] or not uploads[0].filename:
@@ -3203,7 +3209,7 @@ def _load_cpu_or_gpu_pipeline(
                 controlnet_subfolder = os.environ.get(
                     "FACE_POSE_CONTROLNET_SUBFOLDER", "diffusion_sd15"
                 ).strip()
-                controlnet_kwargs = {"torch_dtype": dtype}
+                controlnet_kwargs = {"torch_dtype": dtype, "low_cpu_mem_usage": False}
                 if controlnet_subfolder and controlnet_subfolder.lower() not in {"none", "root", "/"}:
                     controlnet_kwargs["subfolder"] = controlnet_subfolder
                 controlnet = ControlNetModel.from_pretrained(controlnet_id, **controlnet_kwargs)
@@ -3218,7 +3224,7 @@ def _load_cpu_or_gpu_pipeline(
             kwargs = {
                 "torch_dtype": dtype,
                 "safety_checker": None,
-                "requires_safety_checker": False,
+                "requires_safety_checker": False, "low_cpu_mem_usage": False,
             }
             if controlnet is not None:
                 kwargs["controlnet"] = controlnet
@@ -3228,7 +3234,7 @@ def _load_cpu_or_gpu_pipeline(
                 if not (finetuned_unet_path / "config.json").is_file():
                     raise ValueError("The selected full fine-tuned SD 1.5 U-Net checkpoint is incomplete.")
                 kwargs["unet"] = UNet2DConditionModel.from_pretrained(
-                    str(finetuned_unet_path), torch_dtype=dtype, local_files_only=True,
+                    str(finetuned_unet_path), torch_dtype=dtype, local_files_only=True, low_cpu_mem_usage=False,
                 )
             if isinstance(local_model, Path):
                 if not (local_model / "model_index.json").is_file():
@@ -3249,6 +3255,8 @@ def _load_cpu_or_gpu_pipeline(
                             "For Stable Diffusion 1.5, use FACE_POSE_CONTROLNET_SUBFOLDER=diffusion_sd15."
                         )
                 loaded = loaded.to("cuda" if use_cuda else "cpu")
+                if hasattr(loaded, "safety_checker"):
+                    loaded.safety_checker = None
                 if not use_cuda:
                     loaded.enable_attention_slicing("max")
                 try:
@@ -3362,6 +3370,12 @@ def generate():
         negative_prompt = _clean_generation_text(request.form.get("negative_prompt"), "Negative prompt")
         model_family = resolve_model_family(request.form.get("model_family") or "sd15")
         profile_id = validate_profile_id(request.form.get("face_profile_id")) if request.form.get("face_profile_id") else None
+        body_profile_id = (request.form.get("body_profile_id") or "").strip() or None
+        posture_image = request.files.get("posture_image") or (request.form.get("posture_image") or "").strip() or None
+        pose_control = (request.form.get("pose_control") or "").strip() or None
+        non_human_material_only = (request.form.get("non_human_material_only") or "").strip().lower() in {"1", "true", "yes", "on"}
+        pipeline_ctx = pipeline_orchestration.prepare_generation_context(prompt=prompt, face_profile_id=profile_id, body_profile_id=body_profile_id, posture_image=posture_image, pose_control=pose_control, non_human_material_only=non_human_material_only)
+        prompt = pipeline_ctx["prompt"]
         strength = float(request.form.get("strength", "0.45"))
         steps = resolve_image_inference_steps(request.form.get("steps"), model_family)
         title = _clean_prompt(request.form.get("title"), "Title", 160)
@@ -3694,6 +3708,9 @@ def generate():
                         current_step=current, total_steps=scheduler_steps, stage="denoising",
                         message=f"Generating image · step {current} of {scheduler_steps}",
                     )
+                    latents = callback_kwargs.get("latents")
+                    if latents is not None and hasattr(latents, "isnan") and (latents.isnan().any() or latents.isinf().any()):
+                        callback_kwargs["latents"] = latents.nan_to_num(nan=0.0, posinf=1.0, neginf=-1.0)
                     return callback_kwargs
                 if _truthy(request.form.get("prompt_is_final")):
                     effective_prompt, effective_negative_prompt = prompt, negative_prompt
@@ -4267,7 +4284,16 @@ def api_regional_inpaint_async(asset_id):
         _run_async_regional_inpaint_job, task_id, asset_id, form_data, mask_data
     )
     return jsonify(task_id=task_id, status="queued"), 202
-
+@app.post("/api/regional-inpaint/sam2-mask")
+def api_regional_inpaint_sam2_mask():
+    image_file = request.files.get("image")
+    prompt = (request.form.get("prompt") or "").strip() or None
+    if image_file is None or not image_file.filename:
+        return jsonify(error="Upload an image first."), 400
+    with Image.open(io.BytesIO(image_file.read())) as loaded:
+        image = ImageOps.exif_transpose(loaded).convert("RGB")
+    result = pipeline_orchestration.generate_sam2_auto_mask(image, prompt)
+    return jsonify(result), (200 if result.get("ok") else 501)
 
 @app.get("/api/regional-inpaint-jobs/<task_id>")
 def api_regional_inpaint_job_status(task_id):
@@ -4302,6 +4328,12 @@ def generate_video():
         return jsonify(error=str(exc)), 400
     try:
         profile_id = validate_profile_id(request.form.get("face_profile_id")) if request.form.get("face_profile_id") else None
+        body_profile_id = (request.form.get("body_profile_id") or "").strip() or None
+        posture_image = request.files.get("posture_image") or (request.form.get("posture_image") or "").strip() or None
+        pose_control = (request.form.get("pose_control") or "").strip() or None
+        non_human_material_only = (request.form.get("non_human_material_only") or "").strip().lower() in {"1", "true", "yes", "on"}
+        pipeline_ctx = pipeline_orchestration.prepare_generation_context(prompt=prompt, face_profile_id=profile_id, body_profile_id=body_profile_id, posture_image=posture_image, pose_control=pose_control, non_human_material_only=non_human_material_only)
+        prompt = pipeline_ctx["prompt"]
         steps = int(request.form.get("steps", "12"))
         frames = int(request.form.get("frames", "16"))
         title = _clean_prompt(request.form.get("title"), "Title", 160)
@@ -4367,7 +4399,7 @@ def generate_video():
                 output_path.unlink(missing_ok=True)
                 return jsonify(error=f"Could not resize video to the selected output resolution: {exc}"), 500
             identity_report = _evaluate_profile_video_identity(profile["id"], output_path) if profile else {"status": "not_assessed"}
-            video_quality = {"status": identity_report.get("status", "not_assessed"), "identity_consistency": identity_report}
+            video_quality = {"status": identity_report.get("status", "not_assessed"), "identity_consistency": identity_report, "pipeline_evaluation": pipeline_orchestration.evaluate_video_output(identity_report.get("sampled_frames") or [], non_human_material_only=non_human_material_only)}
             generation_metadata = {
                 "schema_version": 1, "model": {"family": "sd15", "model_id": MODEL_ID},
                 "video": {"engine": "AnimateDiff", "seed": seed, "steps": steps, "frames": frames, "fps": 8},
@@ -4415,10 +4447,10 @@ def generate_video():
             )
             with model_lock:
                 if video_pipe is None:
-                    adapter = MotionAdapter.from_pretrained(str(MOTION_DIR), local_files_only=True, torch_dtype=torch.float16)
+                    adapter = MotionAdapter.from_pretrained(str(MOTION_DIR), local_files_only=True, torch_dtype=torch.float16, low_cpu_mem_usage=False)
                     video_pipe = AnimateDiffPipeline.from_pretrained(
                         str(MODEL_DIR), motion_adapter=adapter, local_files_only=True,
-                        torch_dtype=torch.float16, safety_checker=None, requires_safety_checker=False,
+                        torch_dtype=torch.float16, safety_checker=None, requires_safety_checker=False, low_cpu_mem_usage=False,
                     )
                     video_pipe.enable_vae_slicing()
                     video_pipe.to("cuda")
@@ -4476,7 +4508,7 @@ def generate_video():
             current_step=steps, total_steps=steps, stage="saving", message="Saving video bytes and generation details to the database…",
         )
         identity_report = _evaluate_profile_video_identity(profile["id"], output_path) if profile else {"status": "not_assessed"}
-        video_quality = {"status": identity_report.get("status", "not_assessed"), "identity_consistency": identity_report}
+        video_quality = {"status": identity_report.get("status", "not_assessed"), "identity_consistency": identity_report, "pipeline_evaluation": pipeline_orchestration.evaluate_video_output(identity_report.get("sampled_frames") or [], non_human_material_only=non_human_material_only)}
         generation_metadata = {
             "schema_version": 1, "model": {"family": "sd15", "model_id": MODEL_ID},
             "video": {"engine": "AnimateDiff", "seed": seed, "steps": steps, "frames": frames, "fps": 8},
