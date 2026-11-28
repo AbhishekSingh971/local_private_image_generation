@@ -149,20 +149,20 @@ def evaluate_identity_similarity(reference_images, generated_image, *, model_pat
         similarity = float(np.dot(centroid, generated))
         model_version = (os.environ.get("FACE_IDENTITY_MODEL_VERSION") or "user-supplied").strip()[:80]
         body_refs = list(body_reference_images) if body_reference_images is not None else []
-    face_ref_for_tone = generated_image if generated_image is not None else (references[0] if references else None)
-    body_ref_for_tone = body_refs[0] if body_refs else None
-    tone_matching = evaluate_masked_lab_tone_match(
-        face_ref_for_tone,
-        body_ref_for_tone,
-        face_mask=face_mask,
-        body_mask=body_mask,
-        profile=profile,
-        face_profile_selected=face_profile_selected,
-        body_profile_selected=body_profile_selected,
-        non_human=non_human,
-        material_only=material_only,
-        max_delta_e=tone_max_delta_e,
-    )
+        face_ref_for_tone = generated_image if generated_image is not None else (references[0] if references else None)
+        body_ref_for_tone = body_refs[0] if body_refs else None
+        tone_matching = evaluate_masked_lab_tone_match(
+            face_ref_for_tone,
+            body_ref_for_tone,
+            face_mask=face_mask,
+            body_mask=body_mask,
+            profile=profile,
+            face_profile_selected=face_profile_selected,
+            body_profile_selected=body_profile_selected,
+            non_human=non_human,
+            material_only=material_only,
+            max_delta_e=tone_max_delta_e,
+        )
         return {
             "status": "scored",
             "tone_matching": tone_matching,
