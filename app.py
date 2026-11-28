@@ -3257,11 +3257,11 @@ def _load_cpu_or_gpu_pipeline(
                 loaded = loaded.to("cuda" if use_cuda else "cpu")
                 if hasattr(loaded, "safety_checker"):
                     loaded.safety_checker = None
-                 if use_cuda and dtype == torch.float16 and getattr(loaded, "vae", None) is not None:
+                if use_cuda and dtype == torch.float16 and getattr(loaded, "vae", None) is not None:
                     if hasattr(loaded, "upcast_vae"):
-                          loaded.upcast_vae()
-                     if getattr(loaded.vae, "dtype", None) != torch.float32:
-                          loaded.vae.to(dtype=torch.float32)
+                         loaded.upcast_vae()
+                    if getattr(loaded.vae, "dtype", None) != torch.float32:
+                         loaded.vae.to(dtype=torch.float32)
                 if not use_cuda:
                     loaded.enable_attention_slicing("max")
                 try:
@@ -3714,8 +3714,9 @@ def generate():
                         message=f"Generating image · step {current} of {scheduler_steps}",
                     )
                     latents = callback_kwargs.get("latents")
-                    if latents is not None and hasattr(latents, "isnan") and (latents.isnan().any() or latents.isinf().any()): callback_kwargs["latents"] = latents.nan_to_num(nan=0.0, posinf=1.0, neginf=-1.0)
-                        eturn callback_kwargs
+                    if latents is not None and hasattr(latents, "isnan") and (latents.isnan().any() or latents.isinf().any()):
+                        callback_kwargs["latents"] = latents.nan_to_num(nan=0.0, posinf=1.0, neginf=-1.0)
+                    return callback_kwargs
                 if _truthy(request.form.get("prompt_is_final")):
                     effective_prompt, effective_negative_prompt = prompt, negative_prompt
                 else:
