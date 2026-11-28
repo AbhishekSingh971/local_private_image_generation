@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import gc
 import os
+import threading
 from pathlib import Path
 from typing import Callable
 
@@ -19,7 +20,45 @@ DEFAULT_INPAINT_MODEL_ID = "stable-diffusion-v1-5/stable-diffusion-inpainting"
 MAX_INPAINT_SOURCE_PIXELS = 40_000_000
 MAX_WORK_EDGE = 768
 MIN_WORK_EDGE = 512
+_INPAINT_PIPELINE_CACHE: dict[tuple[str, bool, str, str], object] = {}
+_INPAINT_PIPELINE_LOCK = threading.RLock()
 
+def _unload_lora_safely(pipeline) -> None:
+    if pipeline is None:
+        return
+    if hasattr(pipeline, "unload_lora_weights"):
+        try:
+            pipeline.unload_lora_weights()
+        except Exception:
+            pass
+
+
+def _get_cached_inpaint_pipeline(model_source: str, local_only: bool, device: str, dtype):
+    cache_key = (str(model_source), bool(local_only), str(device), str(dtype))
+    cached = _INPAINT_PIPELINE_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+
+    from diffusers import StableDiffusionInpaintPipeline
+
+    load_kwargs: dict[str, object] = {
+        "torch_dtype": dtype,
+        "safety_checker": None,
+        "requires_safety_checker": False,
+    }
+    if local_only:
+        load_kwargs["local_files_only"] = True
+    pipeline = StableDiffusionInpaintPipeline.from_pretrained(
+        model_source,
+        **load_kwargs,
+    )
+    pipeline = pipeline.to(device)
+    pipeline.enable_attention_slicing()
+    if hasattr(pipeline, "enable_vae_slicing"):
+        pipeline.enable_vae_slicing()
+    _INPAINT_PIPELINE_CACHE[cache_key] = pipeline
+    return pipeline
+    
 
 def normalize_edit_mask(source_image: Image.Image, mask_image: Image.Image) -> tuple[Image.Image, tuple[int, int, int, int], float]:
     """Validate dimensions/coverage and return a hard binary white-means-edit mask."""
@@ -203,90 +242,117 @@ def run_sd15_regional_inpainting(
     work = prepare_inpaint_crop(source_image, mask_image, padding=crop_padding)
     model_source, local_only = _inpaint_source()
     dtype = torch.float16 if device == "cuda" else torch.float32
-    pipeline = None
-    try:
-        from diffusers import StableDiffusionInpaintPipeline
-        kwargs = {
-            "torch_dtype": dtype,
-            "safety_checker": None,
-            "requires_safety_checker": False,
-        }
-        if local_only:
-            kwargs["local_files_only"] = True
-        pipeline = StableDiffusionInpaintPipeline.from_pretrained(model_source, **kwargs)
-        pipeline = pipeline.to(device)
-        if device == "cpu":
-            pipeline.enable_attention_slicing("max")
-        try:
-            pipeline.enable_vae_slicing()
-        except Exception:
-            pass
-
-        if identity_lora_path:
-            adapter_dir = Path(identity_lora_path)
-            if not adapter_dir.is_dir() or not any(adapter_dir.iterdir()):
-                raise RuntimeError("The selected face LoRA folder is missing or empty; refusing an identity-blind repair.")
-            try:
-                pipeline.load_lora_weights(str(adapter_dir), adapter_name="face_identity")
-                pipeline.set_adapters(["face_identity"], adapter_weights=[1.0])
-            except Exception as exc:
-                raise RuntimeError(
-                    "The selected face LoRA could not be loaded by the inpainting checkpoint. "
-                    "The repair was stopped rather than silently dropping identity conditioning: " + str(exc)[:240]
-                ) from exc
-
-        safe_prompt, safe_negative = build_regional_inpaint_prompts(prompt, negative_prompt)
-        from generation_contracts import validate_diffusion_prompt_capacity
-        prompt_token_counts = validate_diffusion_prompt_capacity(pipeline, safe_prompt, safe_negative)
-        total_steps = steps
-        def on_step_end(_active_pipeline, step_index, _timestep, callback_kwargs):
-            if progress_callback:
-                progress_callback(min(step_index + 1, total_steps), total_steps)
-            return callback_kwargs
-
-        generator = torch.Generator(device=device).manual_seed(seed)
-        output = pipeline(
-            prompt=safe_prompt,
-            negative_prompt=safe_negative,
-            image=work["work_source"],
-            mask_image=work["work_mask"],
-            width=work["work_size"][0],
-            height=work["work_size"][1],
-            num_inference_steps=steps,
-            guidance_scale=7.5,
+    with _INPAINT_PIPELINE_LOCK:
+        return _run_sd15_regional_inpainting_unlocked(
+            work=work,
+            model_source=model_source,
+            local_only=local_only,
+            device=device,
+            dtype=dtype,
+            identity_lora_path=identity_lora_path,
+            prompt=prompt,
+            negative_prompt=negative_prompt,
+            steps=steps,
+            seed=seed,
             strength=strength,
-            generator=generator,
-            callback_on_step_end=on_step_end,
-        )
-        if not getattr(output, "images", None):
-            raise RuntimeError("Inpainting pipeline returned no image.")
-        merged = merge_inpainted_crop(
-            work["source"],
-            output.images[0],
-            crop_box=work["crop_box"],
-            crop_mask=work["mask"].crop(work["crop_box"]),
             grow_px=grow_px,
             blur_px=blur_px,
         )
-        return merged, {
-            "model_id": str(model_source),
-            "seed": seed,
-            "steps": steps,
-            "strength": round(strength, 3),
-            "prompt_token_counts": prompt_token_counts,
-            "mask_coverage": work["coverage"],
-            "mask_bbox": list(work["mask_bbox"]),
-            "crop_bbox": list(work["crop_box"]),
-            "crop_size": list(work["crop_source"].size),
-            "inference_size": list(work["work_size"]),
-            "identity_lora_applied": bool(identity_lora_path),
-            "composite_mask_grow_px": grow_px,
-            "composite_mask_blur_px": blur_px,
-            "preservation": "Pixels outside the expanded/feathered mask are copied from the original source.",
-        }
-    finally:
-        if pipeline is not None:
-            del pipeline
-        gc.collect()
-        if device == "cuda":
-            torch.cuda.empty_cache()
+
+
+def _run_sd15_regional_inpainting_unlocked(
+    *,
+    work,
+    model_source,
+    local_only,
+    device,
+    dtype,
+    identity_lora_path,
+    prompt,
+    negative_prompt,
+    steps,
+    seed,
+    strength,
+    grow_px,
+    blur_px,
+):
+    import torch
+
+    pipeline = None
+    try:
+        pipeline = _get_cached_inpaint_pipeline(
+            model_source,
+            local_only,
+            device,
+            dtype,
+        )
+        
+            _unload_lora_safely(pipeline)
+
+                    if identity_lora_path:
+                        adapter_dir = Path(identity_lora_path)
+                        if not adapter_dir.is_dir() or not any(adapter_dir.iterdir()):
+                            raise RuntimeError("The selected face LoRA folder is missing or empty; refusing an identity-blind repair.")
+                        try:
+                            pipeline.load_lora_weights(str(adapter_dir), adapter_name="face_identity")
+                            pipeline.set_adapters(["face_identity"], adapter_weights=[1.0])
+                        except Exception as exc:
+                            raise RuntimeError(
+                                "The selected face LoRA could not be loaded by the inpainting checkpoint. "
+                                "The repair was stopped rather than silently dropping identity conditioning: " + str(exc)[:240]
+                            ) from exc
+            
+                    safe_prompt, safe_negative = build_regional_inpaint_prompts(prompt, negative_prompt)
+                    from generation_contracts import validate_diffusion_prompt_capacity
+                    prompt_token_counts = validate_diffusion_prompt_capacity(pipeline, safe_prompt, safe_negative)
+                    total_steps = steps
+                    def on_step_end(_active_pipeline, step_index, _timestep, callback_kwargs):
+                        if progress_callback:
+                            progress_callback(min(step_index + 1, total_steps), total_steps)
+                        return callback_kwargs
+            
+                    generator = torch.Generator(device=device).manual_seed(seed)
+                    output = pipeline(
+                        prompt=safe_prompt,
+                        negative_prompt=safe_negative,
+                        image=work["work_source"],
+                        mask_image=work["work_mask"],
+                        width=work["work_size"][0],
+                        height=work["work_size"][1],
+                        num_inference_steps=steps,
+                        guidance_scale=7.5,
+                        strength=strength,
+                        generator=generator,
+                        callback_on_step_end=on_step_end,
+                    )
+                    if not getattr(output, "images", None):
+                        raise RuntimeError("Inpainting pipeline returned no image.")
+                    merged = merge_inpainted_crop(
+                        work["source"],
+                        output.images[0],
+                        crop_box=work["crop_box"],
+                        crop_mask=work["mask"].crop(work["crop_box"]),
+                        grow_px=grow_px,
+                        blur_px=blur_px,
+                    )
+                    return merged, {
+                        "model_id": str(model_source),
+                        "seed": seed,
+                        "steps": steps,
+                        "strength": round(strength, 3),
+                        "prompt_token_counts": prompt_token_counts,
+                        "mask_coverage": work["coverage"],
+                        "mask_bbox": list(work["mask_bbox"]),
+                        "crop_bbox": list(work["crop_box"]),
+                        "crop_size": list(work["crop_source"].size),
+                        "inference_size": list(work["work_size"]),
+                        "identity_lora_applied": bool(identity_lora_path),
+                        "composite_mask_grow_px": grow_px,
+                        "composite_mask_blur_px": blur_px,
+                        "preservation": "Pixels outside the expanded/feathered mask are copied from the original source.",
+                    }
+                finally:
+                    _unload_lora_safely(pipeline)
+                    gc.collect()
+                    if device == "cuda":
+                        torch.cuda.empty_cache()
